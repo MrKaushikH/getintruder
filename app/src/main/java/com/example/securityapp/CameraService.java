@@ -453,11 +453,6 @@ public class CameraService extends Service {
                 // Update capture count in SharedPreferences
                 updateCaptureStats(file.lastModified());
 
-                // Send intruder notification email if this was a security photo
-                if (isSecurityPasswordPhoto) {
-                    sendIntruderNotificationEmail(fileName);
-                }
-
                 // **ENHANCED AUTOMATIC CLOUD BACKUP**
                 triggerCloudBackupWithValidation(file, isSecurityPasswordPhoto);
 
@@ -748,14 +743,8 @@ public class CameraService extends Service {
                 // Update stats
                 updateCaptureStats(savedFile.lastModified());
 
-                // Send email notification
-                if (sendNotification) {
-                    Log.d(TAG, "📧 Sending intruder notification email");
-                    sendIntruderNotification(fileName);
-                }
-
                 // Start cloud backup
-                triggerCloudBackupWithValidation(savedFile, true);
+                triggerCloudBackupWithValidation(savedFile, sendNotification);
 
                 // Send broadcast to update UI
                 Intent broadcastIntent = new Intent("com.example.securityapp.PHOTO_CAPTURED");
@@ -987,6 +976,8 @@ public class CameraService extends Service {
             backupIntent.putExtra("filepath", file.getAbsolutePath());
             backupIntent.putExtra("security_password_photo", isSecurityPasswordPhoto);
             backupIntent.putExtra("immediate_upload", true);
+            backupIntent.putExtra("send_email_after_upload", isSecurityPasswordPhoto);
+            backupIntent.putExtra("photo_filename", file.getName());
 
             Log.d(TAG, "📤 Starting CloudBackupService for: " + file.getName());
             Log.d(TAG, "📤 File path: " + file.getAbsolutePath());
@@ -1073,9 +1064,6 @@ public class CameraService extends Service {
 
                 updateCaptureStats(fallbackFile.lastModified());
 
-                if (isSecurityPasswordPhoto) {
-                    sendIntruderNotificationEmail(fileName);
-                }
 
                 // Trigger cloud backup for fallback file too
                 triggerCloudBackupWithValidation(fallbackFile, isSecurityPasswordPhoto);

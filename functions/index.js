@@ -6,10 +6,27 @@ const { defineSecret } = require('firebase-functions/params');
 const admin = require('firebase-admin');
 const nodemailer = require('nodemailer');
 
+try {
+  // Optional local .env support for emulator/dev runs
+  require('dotenv').config();
+} catch (err) {
+  // dotenv is optional at runtime
+}
+
 // Secrets (defined in Firebase CLI)
 const EMAIL_USER = defineSecret('EMAIL_USER');
 const EMAIL_PASS = defineSecret('EMAIL_PASS');
 const EMAIL_SERVICE = defineSecret('EMAIL_SERVICE');
+
+function getConfigValue(secretParam, envName, fallback = '') {
+  if (process.env[envName]) return process.env[envName];
+  try {
+    const secretValue = secretParam.value();
+    return secretValue || fallback;
+  } catch (err) {
+    return fallback;
+  }
+}
 
 // Initialize Firebase Admin SDK
 admin.initializeApp();
@@ -20,9 +37,9 @@ let emailConfig = {};
 
 async function initializeTransporter() {
   try {
-    emailConfig.user = EMAIL_USER.value();
-    emailConfig.password = EMAIL_PASS.value();
-    emailConfig.service = EMAIL_SERVICE.value() || 'gmail';
+    emailConfig.user = getConfigValue(EMAIL_USER, 'EMAIL_USER');
+    emailConfig.password = getConfigValue(EMAIL_PASS, 'EMAIL_PASS');
+    emailConfig.service = getConfigValue(EMAIL_SERVICE, 'EMAIL_SERVICE', 'gmail');
     emailConfig.from = emailConfig.user;
 
     // Use a pool configuration to handle multiple concurrent requests better

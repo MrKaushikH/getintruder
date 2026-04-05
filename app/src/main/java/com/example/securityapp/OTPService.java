@@ -66,6 +66,13 @@ public class OTPService extends Service {
      * Send intruder notification email with device information
      */
     public static void sendIntruderNotification(Context context, String photoFileName, NotificationCallback callback) {
+        sendIntruderNotification(context, photoFileName, null, callback);
+    }
+
+    /**
+     * Send intruder notification email with optional pre-fetched photo URL.
+     */
+    public static void sendIntruderNotification(Context context, String photoFileName, String preFetchedPhotoUrl, NotificationCallback callback) {
         // Check network availability
         if (!NetworkHelper.isNetworkAvailable(context)) {
             Log.d(TAG, "Network unavailable for sending notification");
@@ -90,6 +97,14 @@ public class OTPService extends Service {
             try {
                 // Collect device information
                 Map<String, Object> deviceInfo = collectDeviceInformationForIntruder(context);
+
+                if (preFetchedPhotoUrl != null && !preFetchedPhotoUrl.isEmpty()) {
+                    deviceInfo.put("photo_url", preFetchedPhotoUrl);
+                    deviceInfo.put("photo_available", true);
+                    Log.d(TAG, "Using pre-fetched photo URL for notification");
+                    sendEmailWithPhotoInfo(context, userEmail, photoFileName, deviceInfo, callback);
+                    return;
+                }
 
                 // Get photo download URL if photo exists
                 if (photoFileName != null && !photoFileName.isEmpty()) {
@@ -880,12 +895,34 @@ public class OTPService extends Service {
                             callback.onResult(downloadUrl, null);
                         }
                     } else {
-                        // Failed - try again if attempts remaining
-                        Log.d(TAG, "Photo URL not ready on attempt " + (attempt + 1) + ", error: " + error);
-                        getPhotoDownloadUrlWithRetry(context, photoFileName, attempt + 1, callback);
+                        // Retry only for transient/not-yet-visible object cases.
+                        if (shouldRetryPhotoUrlLookup(error, attempt, maxAttempts)) {
+                            Log.d(TAG, "Photo URL not ready on attempt " + (attempt + 1) + ", error: " + error);
+                            getPhotoDownloadUrlWithRetry(context, photoFileName, attempt + 1, callback);
+                        } else if (callback != null) {
+                            callback.onResult(null, error != null ? error : "Photo URL unavailable");
+                        }
                     }
                 }
             });
         }, delay);
+    }
+
+    private static boolean shouldRetryPhotoUrlLookup(String error, int attempt, int maxAttempts) {
+        if (attempt + 1 >= maxAttempts) {
+            return false;
+        }
+        if (error == null) {
+            return true;
+        }
+
+        String normalized = error.toLowerCase(Locale.US);
+        return normalized.contains("object does not exist")
+            || normalized.contains("not found")
+            || normalized.contains("404")
+            || normalized.contains("timeout")
+            || normalized.contains("temporar")
+            || normalized.contains("unavailable")
+            || normalized.contains("in progress");
     }
 }

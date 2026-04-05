@@ -12,7 +12,6 @@ import android.util.Log;
 import android.widget.Toast;
 
 import androidx.annotation.Keep;
-import androidx.multidex.BuildConfig;
 import androidx.multidex.MultiDex;
 
 import com.google.android.gms.common.GoogleApiAvailability;
@@ -36,7 +35,7 @@ public class SecurityApp extends Application {
     private static boolean appCheckInitialized = false;
     private static Context appContext;
     private static String appCheckDebugToken = null;
-    private static final boolean USE_DEBUG_APP_CHECK = BuildConfig.DEBUG; // Dynamic based on build type
+    private boolean useDebugAppCheck = false;
 
     // We don't set a static debug token as Firebase generates one dynamically
     private static String generatedDebugToken = null;
@@ -58,6 +57,7 @@ public class SecurityApp extends Application {
     public void onCreate() {
         super.onCreate();
         appContext = getApplicationContext();
+        useDebugAppCheck = (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
 
         Log.d(TAG, "SecurityApp onCreate - initializing Firebase components");
 
@@ -156,7 +156,7 @@ public class SecurityApp extends Application {
 
             FirebaseAppCheck firebaseAppCheck = FirebaseAppCheck.getInstance();
 
-            if (USE_DEBUG_APP_CHECK) {
+            if (useDebugAppCheck) {
                 // For development - configure with longer token refresh intervals
                 firebaseAppCheck.setTokenAutoRefreshEnabled(true);
 

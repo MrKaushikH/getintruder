@@ -43,6 +43,27 @@
    # Install APK: app/build/outputs/apk/debug/app-debug.apk
    ```
 
+### Secret Management (Required Before Running)
+
+1. Copy `.env.example` to `.env` and fill your real values locally.
+2. For Firebase Functions production, set secrets via CLI:
+   - `firebase functions:secrets:set EMAIL_USER`
+   - `firebase functions:secrets:set EMAIL_PASS`
+   - `firebase functions:secrets:set EMAIL_SERVICE`
+3. Put your real `google-services.json` in `app/` locally (the committed file is a safe placeholder).
+4. Keep private assets in `secure_backup/` (already gitignored).
+
+### GitHub Safety Checklist
+
+Before pushing, ensure your real Firebase config is not staged:
+
+```bash
+git rm --cached app/google-services.json
+git status --short
+```
+
+Keep `app/google-services.json.template` in git, and keep the real `app/google-services.json` only on your local machine.
+
 ## 🏗️ Architecture
 
 - **Frontend**: Android (Java) with Material Design Components

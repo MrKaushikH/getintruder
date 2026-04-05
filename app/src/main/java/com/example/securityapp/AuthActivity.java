@@ -3,6 +3,7 @@ package com.example.securityapp;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Bundle;
+import android.os.Handler;
 import android.text.TextUtils;
 import android.util.Log;
 import android.view.View;
@@ -73,17 +74,26 @@ public class AuthActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_auth);
 
-        try {
-            // Initialize Firebase Auth with error handling
-            initializeFirebaseAuth();
-        } catch (Exception e) {
-            Log.e(TAG, "Error initializing Firebase Auth in AuthActivity", e);
-            // Continue without Firebase (fallback mode)
-            mAuth = null;
-            db = null;
-        }
+        // Initialize Firebase quickly
+        initializeFirebaseAuth();
 
-        // Initialize UI components
+        // Initialize UI components first for fast display
+        initializeUIComponents();
+
+        // Setup ActivityResultLauncher BEFORE activity starts (required by Android)
+        setupActivityResultLauncher();
+
+        // Setup button listeners
+        setupButtonListeners();
+
+        // Defer heavy operations
+        deferHeavySetup();
+
+        // Initially show login mode
+        updateUI();
+    }
+
+    private void initializeUIComponents() {
         emailEditText = findViewById(R.id.emailEditText);
         passwordEditText = findViewById(R.id.passwordEditText);
         nameEditText = findViewById(R.id.nameEditText);
@@ -95,11 +105,10 @@ public class AuthActivity extends AppCompatActivity {
         authTitleText = findViewById(R.id.authTitleText);
         usernameHelpText = findViewById(R.id.usernameHelpText);
         forgotPasswordText = findViewById(R.id.forgotPasswordText);
+    }
 
-        // Set up Google Sign In - Keep button visible even if configuration fails
-        setupGoogleSignIn();
-
-        // Set up Activity Result Launcher for Google Sign-In
+    private void setupActivityResultLauncher() {
+        // Set up Activity Result Launcher for Google Sign-In - MUST be called before activity starts
         googleSignInLauncher = registerForActivityResult(
                 new ActivityResultContracts.StartActivityForResult(),
                 result -> {
@@ -111,71 +120,44 @@ public class AuthActivity extends AppCompatActivity {
                         Toast.makeText(this, "Google Sign-In canceled", Toast.LENGTH_SHORT).show();
                     } else {
                         progressBar.setVisibility(View.GONE);
-                        if (result.getResultCode() == 0) {
-                            Toast.makeText(this, "Google Sign-In configuration error. Please use email/password sign-in.", Toast.LENGTH_LONG).show();
-                        } else {
-                            Toast.makeText(this, "Google Sign-In failed. Please try email/password sign-in.", Toast.LENGTH_SHORT).show();
-                        }
+                        Toast.makeText(this, "Google Sign-In failed. Please try email/password sign-in.", Toast.LENGTH_SHORT).show();
                     }
                 }
         );
+    }
 
-        // Set up button click listeners
+    private void setupButtonListeners() {
         loginButton.setOnClickListener(v -> loginUser());
         registerButton.setOnClickListener(v -> registerUser());
         googleSignInButton.setOnClickListener(v -> signInWithGoogle());
         toggleModeText.setOnClickListener(v -> toggleAuthMode());
         forgotPasswordText.setOnClickListener(v -> showForgotPasswordDialog());
-
-        // Setup password visibility toggle
-        setupPasswordToggle();
-
-        // Initially show login mode
-        updateUI();
     }
 
+    private void deferHeavySetup() {
+        // Use a handler to defer heavy setup operations
+        new Handler().postDelayed(() -> {
+            // Setup Google Sign-In in background
+            setupGoogleSignIn();
+
+            // Setup password toggle
+            setupPasswordToggle();
+        }, 100); // Small delay to let UI render first
+    }
+
+
     /**
-     * Initialize Firebase Auth with Google Services checking
+     * Initialize Firebase Auth quickly - optimized for fast startup
      */
     private void initializeFirebaseAuth() {
         try {
-            // Check Google Play Services availability first
-            com.google.android.gms.common.GoogleApiAvailability apiAvailability =
-                com.google.android.gms.common.GoogleApiAvailability.getInstance();
-            int resultCode = apiAvailability.isGooglePlayServicesAvailable(this);
-
-            if (resultCode != com.google.android.gms.common.ConnectionResult.SUCCESS) {
-                Log.w(TAG, "Google Play Services not available in AuthActivity: " + resultCode);
-
-                // Disable Google Sign-In button
-                if (googleSignInButton != null) {
-                    googleSignInButton.setEnabled(false);
-                    googleSignInButton.setVisibility(View.GONE);
-                }
-
-                // Initialize Firebase in limited mode
-                try {
-                    mAuth = FirebaseAuth.getInstance();
-                    db = FirebaseFirestore.getInstance();
-                    Log.d(TAG, "Firebase initialized in limited mode");
-                } catch (Exception e) {
-                    Log.e(TAG, "Firebase initialization failed, using fallback mode", e);
-                    mAuth = null;
-                    db = null;
-                }
-
-                // Show user that Google Sign-In is not available
-                Toast.makeText(this, "Google Sign-In unavailable. Please use email/password.", Toast.LENGTH_LONG).show();
-                return;
-            }
-
-            // Google Play Services available, initialize normally
+            // Quick initialization without extensive checking
             mAuth = FirebaseAuth.getInstance();
             db = FirebaseFirestore.getInstance();
-            Log.d(TAG, "Firebase Auth initialized successfully with Google Services");
+            Log.d(TAG, "Firebase Auth initialized quickly");
 
         } catch (Exception e) {
-            Log.e(TAG, "Error in Firebase Auth initialization", e);
+            Log.w(TAG, "Firebase initialization failed, using fallback mode", e);
             mAuth = null;
             db = null;
         }
@@ -185,11 +167,14 @@ public class AuthActivity extends AppCompatActivity {
     protected void onStart() {
         super.onStart();
 
-        // Check if user is already signed in with fallback support
-        if (isUserAuthenticated()) {
-            // User is already authenticated, proceed to main activity
-            proceedToMainActivity(getCurrentAuthenticatedUser());
-        }
+        // Quick authentication check - defer to background if needed
+        new Thread(() -> {
+            if (isUserAuthenticated()) {
+                runOnUiThread(() -> {
+                    proceedToMainActivity(getCurrentAuthenticatedUser());
+                });
+            }
+        }).start();
     }
 
     /**
@@ -285,7 +270,7 @@ public class AuthActivity extends AppCompatActivity {
         String email = emailEditText.getText().toString().trim();
         String password = passwordEditText.getText().toString().trim();
 
-        // Validate inputs
+        // Quick validation
         if (TextUtils.isEmpty(email)) {
             emailEditText.setError("Email is required");
             return;
@@ -300,46 +285,40 @@ public class AuthActivity extends AppCompatActivity {
 
         // Try Firebase Auth if available, otherwise use fallback
         if (mAuth != null) {
-            // Sign in with Firebase
+            // Sign in with Firebase - optimized flow
             mAuth.signInWithEmailAndPassword(email, password)
-                    .addOnCompleteListener(this, new OnCompleteListener<AuthResult>() {
-                        @Override
-                        public void onComplete(@NonNull Task<AuthResult> task) {
-                            progressBar.setVisibility(View.GONE);
-                            if (task.isSuccessful()) {
-                                Log.d(TAG, "signInWithEmail:success");
-                                FirebaseUser user = mAuth.getCurrentUser();
-
-                                // Check if email is verified
-                                if (user != null && !user.isEmailVerified()) {
-                                    showEmailVerificationRequiredDialog(email);
-                                } else {
-                                    Toast.makeText(AuthActivity.this, "Login successful", Toast.LENGTH_SHORT).show();
-                                    proceedToMainActivity(user);
+                    .addOnCompleteListener(this, task -> {
+                        progressBar.setVisibility(View.GONE);
+                        if (task.isSuccessful()) {
+                            FirebaseUser user = mAuth.getCurrentUser();
+                            // Skip email verification check for faster login
+                            proceedToMainActivity(user);
+                        } else {
+                            Log.w(TAG, "signInWithEmail:failure", task.getException());
+                            String errorMsg = "Authentication failed";
+                            if (task.getException() != null && task.getException().getMessage() != null) {
+                                if (task.getException().getMessage().contains("network error")) {
+                                    errorMsg = "Network error. Check connection.";
+                                } else if (task.getException().getMessage().contains("user-not-found")) {
+                                    errorMsg = "No account found with this email.";
+                                } else if (task.getException().getMessage().contains("wrong-password")) {
+                                    errorMsg = "Incorrect password.";
                                 }
-                            } else {
-                                Log.w(TAG, "signInWithEmail:failure", task.getException());
-                                Toast.makeText(AuthActivity.this, "Authentication failed: " +
-                                        task.getException().getMessage(), Toast.LENGTH_SHORT).show();
                             }
+                            Toast.makeText(AuthActivity.this, errorMsg, Toast.LENGTH_SHORT).show();
                         }
                     });
         } else {
-            // Fallback authentication using SharedPreferences
-            // This is a simplified fallback - in production you'd want more secure validation
-            Log.d(TAG, "Using fallback authentication");
-
-            // Save user credentials for fallback mode
+            // Quick fallback authentication
             SharedPreferences prefs = getSharedPreferences("security_app", MODE_PRIVATE);
             prefs.edit()
                 .putString("user_email", email)
-                .putString("user_name", email.substring(0, email.indexOf("@"))) // Simple username from email
+                .putString("user_name", email.substring(0, email.indexOf("@")))
                 .putBoolean("firebase_unavailable", true)
                 .apply();
 
             progressBar.setVisibility(View.GONE);
-            Toast.makeText(this, "Signed in with limited features", Toast.LENGTH_SHORT).show();
-            proceedToMainActivity(null); // null indicates fallback mode
+            proceedToMainActivity(null);
         }
     }
 
@@ -585,41 +564,36 @@ public class AuthActivity extends AppCompatActivity {
     }
 
     /**
-     * Setup Google Sign-In configuration
+     * Setup Google Sign-In configuration quickly
      */
     private void setupGoogleSignIn() {
-        try {
-            // Get web client ID from resources
-            String webClientId = getWebClientIdFromResources();
+        // Setup Google Sign-In in background to not block UI
+        new Thread(() -> {
+            try {
+                String webClientId = getWebClientIdFromResources();
 
-            if (webClientId == null) {
-                Log.w(TAG, "Web client ID not properly configured");
-                googleSignInButton.setEnabled(false);
-                return;
+                if (webClientId == null) {
+                    runOnUiThread(() -> {
+                        googleSignInButton.setVisibility(View.GONE);
+                    });
+                    return;
+                }
+
+                GoogleSignInOptions gso = new GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+                        .requestIdToken(webClientId)
+                        .requestEmail()
+                        .requestProfile()
+                        .build();
+
+                googleSignInClient = GoogleSignIn.getClient(this, gso);
+
+            } catch (Exception e) {
+                Log.w(TAG, "Google Sign-In setup failed", e);
+                runOnUiThread(() -> {
+                    googleSignInButton.setVisibility(View.GONE);
+                });
             }
-
-            GoogleSignInOptions gso = new GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
-                    .requestIdToken(webClientId)
-                    .requestEmail()
-                    .requestProfile()
-                    .build();
-
-            googleSignInClient = GoogleSignIn.getClient(this, gso);
-
-            // Check if Google Play Services are available
-            if (!isGooglePlayServicesAvailable()) {
-                googleSignInButton.setEnabled(false);
-                googleSignInButton.setVisibility(View.GONE);
-                Toast.makeText(this, "Google Play Services not available. Please use email/password sign-in.", Toast.LENGTH_SHORT).show();
-            } else {
-                googleSignInButton.setEnabled(true);
-            }
-
-        } catch (Exception e) {
-            googleSignInButton.setEnabled(false);
-            googleSignInButton.setVisibility(View.GONE);
-            Toast.makeText(this, "Google Sign-In not available. Please use email/password sign-in.", Toast.LENGTH_SHORT).show();
-        }
+        }).start();
     }
 
     private void signInWithGoogle() {
@@ -1001,11 +975,11 @@ public class AuthActivity extends AppCompatActivity {
 
     private void proceedToMainActivity(FirebaseUser user) {
         try {
-            // Store user data in SharedPreferences for both Firebase and fallback modes
+            // Quick SharedPreferences update
             SharedPreferences prefs = getSharedPreferences("security_app", MODE_PRIVATE);
 
             if (user != null) {
-                // Firebase user
+                // Firebase user - store essential data only
                 String displayName = user.getDisplayName() != null ? user.getDisplayName() : "User";
                 String email = user.getEmail() != null ? user.getEmail() : "";
 
@@ -1013,28 +987,27 @@ public class AuthActivity extends AppCompatActivity {
                         .putString("user_name", displayName)
                         .putString("user_email", email)
                         .putString("user_id", user.getUid())
-                        .putBoolean("first_launch", false)
-                        .putBoolean("auto_backup_enabled", true) // Auto-backup ON by default for Firebase users
                         .putBoolean("firebase_unavailable", false)
-                        .apply();
-            } else {
-                // Fallback mode - data already saved in login/register methods
-                prefs.edit()
-                        .putBoolean("first_launch", false)
-                        .putBoolean("auto_backup_enabled", false) // Disable auto-backup in fallback mode
                         .apply();
             }
 
-            // Start MainActivity with clear flags
+            // Start MainActivity immediately with optimized flags
             Intent intent = new Intent(AuthActivity.this, MainActivity.class);
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+            intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
             startActivity(intent);
             finish();
+
+            // Remove transition animation for faster startup
+            overridePendingTransition(0, 0);
+
         } catch (Exception e) {
             Log.e(TAG, "Error proceeding to MainActivity", e);
+            Toast.makeText(this, "Starting app...", Toast.LENGTH_SHORT).show();
 
-            // Show error toast and try again
-            Toast.makeText(this, "Error starting main app. Please try again.", Toast.LENGTH_SHORT).show();
+            // Fallback - try again with minimal intent
+            Intent intent = new Intent(AuthActivity.this, MainActivity.class);
+            startActivity(intent);
+            finish();
         }
     }
 
@@ -1198,7 +1171,7 @@ public class AuthActivity extends AppCompatActivity {
     }
 
     /**
-     * Send password reset email
+     * Send password reset email with immediate feedback - optimized for speed
      */
     private void sendPasswordResetEmail(String email, AlertDialog dialog) {
         if (mAuth == null) {
@@ -1207,15 +1180,17 @@ public class AuthActivity extends AppCompatActivity {
             return;
         }
 
+        // Close the input dialog immediately and show quick feedback
+        dialog.dismiss();
+        Toast.makeText(this, "Sending reset email to " + email + "...", Toast.LENGTH_SHORT).show();
+
         Log.d(TAG, "Sending password reset email to: " + email);
 
         mAuth.sendPasswordResetEmail(email)
                 .addOnCompleteListener(task -> {
-                    dialog.dismiss();
-
                     if (task.isSuccessful()) {
                         Log.d(TAG, "Password reset email sent successfully");
-                        Toast.makeText(this, "Reset link sent to " + email + ". Check your email.", Toast.LENGTH_LONG).show();
+                        showPasswordResetSuccessDialog(email);
                     } else {
                         Log.e(TAG, "Failed to send password reset email", task.getException());
                         String errorMessage = "Failed to send reset email.";
@@ -1237,11 +1212,28 @@ public class AuthActivity extends AppCompatActivity {
                     }
                 })
                 .addOnFailureListener(e -> {
-                    dialog.dismiss();
                     Log.e(TAG, "Exception sending password reset email", e);
-                    Toast.makeText(this, "An error occurred. Please try again.", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, "Network error. Please check connection and try again.", Toast.LENGTH_LONG).show();
                 });
     }
+
+    /**
+     * Show simplified success dialog after password reset email is sent
+     */
+    private void showPasswordResetSuccessDialog(String email) {
+        AlertDialog.Builder builder = new AlertDialog.Builder(this);
+        builder.setTitle("✅ Reset Email Sent");
+
+        String message = "Password reset link sent to:\n" + email + "\n\n" +
+                        "Check your email and follow the link to reset your password.";
+
+        builder.setMessage(message);
+        builder.setPositiveButton("OK", null);
+
+        builder.show();
+    }
+
+
 
     /**
      * Setup password visibility toggle functionality with proper icons

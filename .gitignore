@@ -3,6 +3,11 @@
 # === SENSITIVE CONFIGURATION FILES ===
 # Firebase Configuration
 app/google-services.json
+google-services.json
+**/google-services.json
+**/google-services.json.backup
+!app/google-services.json.template
+GoogleService-Info.plist
 .firebaserc
 firebase.json
 
@@ -14,6 +19,8 @@ local.properties
 *.p12
 *.pfx
 *.keystore
+*.pem
+*.key
 release-key.jks
 
 # === BUILD FILES ===
@@ -91,6 +98,17 @@ screenshots/*.tmp
 functions/node_modules/
 functions/.env
 functions/.env.local
+.env
+.env.*
+!.env.example
+
+# === SECURE BACKUP ===
+secure_backup/
+**/secure_backup/
+
+# === PLATFORM SECRET DIRECTORIES ===
+android/app/release/
+ios/Runner/Secrets/
 
 # === ANDROID SPECIFIC ===
 # Lint

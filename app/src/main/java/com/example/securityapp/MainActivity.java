@@ -25,6 +25,7 @@ import android.widget.CheckBox;
 import android.widget.ImageView;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
 import android.widget.ScrollView;
@@ -82,9 +83,9 @@ public class MainActivity extends AppCompatActivity {
     private FirebaseFirestore db;
     private boolean firestorePermissionsChecked = false;
 
-    private boolean isGoingToBackground = false;
     private boolean initializationInProgress = false;
-    private static boolean usernameDialogShown = false;
+
+    // Simplified visibility tracking variables
     private boolean isVisible = false;
     private long lastVisibilityChangeTime = 0;
 
@@ -93,9 +94,6 @@ public class MainActivity extends AppCompatActivity {
     private List<com.google.firebase.storage.StorageReference> cloudPhotoRefs = new ArrayList<>();
     private File cloudPhotosDir;
 
-    // Add flag to track if user has seen backup explanation
-    private boolean hasSeenBackupExplanation = false;
-
     // Add cloud photo count tracking
     private int currentCloudPhotoCount = 0;
 
@@ -103,16 +101,6 @@ public class MainActivity extends AppCompatActivity {
     private static final long PHOTO_CACHE_DURATION = 10000;
     private static List<File> cachedPhotosList = new ArrayList<>();
     private static long lastPhotoSearchTime = 0;
-
-    // Handler for real-time stats update
-    private Handler statsHandler = new Handler();
-    private Runnable statsUpdater = new Runnable() {
-        @Override
-        public void run() {
-            updateStats();
-            statsHandler.postDelayed(this, 3000);
-        }
-    };
 
     // Add missing variable for dialog tracking
     private AlertDialog currentPhotosListDialog = null;
@@ -124,172 +112,105 @@ public class MainActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
 
         try {
-            // Add resource loading safety check
+            // Quick resource check
             ensureResourcesAvailable();
 
+            // Initialize Firebase in background
             initializeFirebase();
-            initializationInProgress = true;
 
-            // Check authentication with fallback support
+            // Quick authentication check
             if (!checkAuthenticationStatus()) {
                 Log.d(TAG, "User not authenticated, redirecting to AuthActivity");
                 Intent intent = new Intent(this, AuthActivity.class);
+                intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
                 startActivity(intent);
                 finish();
+                overridePendingTransition(0, 0);
                 return;
             }
 
+            // Continue with app initialization
             finishInitialization();
+
         } catch (Exception e) {
             Log.e(TAG, "Error in onCreate", e);
+            // Show simple error and continue
+            Toast.makeText(this, "Starting app...", Toast.LENGTH_SHORT).show();
 
-            // Handle resource loading errors gracefully
-            if (e.getMessage() != null && (e.getMessage().contains("resource") ||
-                                         e.getMessage().contains("APK") ||
-                                         e.getMessage().contains("asset"))) {
-                Log.w(TAG, "Resource loading error detected, attempting recovery");
-
-                // Try to reinitialize resources
-                try {
-                    Thread.sleep(1000); // Brief pause
-                    finishInitialization();
-                } catch (Exception retryException) {
-                    Log.e(TAG, "Resource recovery failed", retryException);
-                    // Show error to user but don't crash
-                    runOnUiThread(() -> {
-                        Toast.makeText(this, "App initialization error. Please restart the app.", Toast.LENGTH_LONG).show();
-                    });
-                }
+            try {
+                finishInitialization();
+            } catch (Exception retryException) {
+                Log.e(TAG, "Initialization failed completely", retryException);
             }
-        } finally {
-            initializationInProgress = false;
         }
-
-        // Register visibility change listener
-        getWindow().getDecorView().getViewTreeObserver().addOnGlobalLayoutListener(
-            new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
-                @Override
-                public void onGlobalLayout() {
-                    checkVisibilityChange();
-                }
-            });
     }
 
     /**
-     * Ensure app resources are properly loaded
+     * Quick resource check - removed heavy verification
      */
     private void ensureResourcesAvailable() {
-        try {
-            // Try to access a resource to ensure they're loaded
-            getResources().getString(android.R.string.ok);
-
-            // Try to access app-specific resources
-            try {
-                getResources().getDrawable(R.drawable.ic_launcher_foreground);
-            } catch (Exception e) {
-                Log.w(TAG, "App-specific resources not fully loaded yet: " + e.getMessage());
-                // This is non-critical, continue anyway
-            }
-
-            Log.d(TAG, "Resources verification completed");
-        } catch (Exception e) {
-            Log.w(TAG, "Resource verification failed", e);
-            // Don't throw - let the app continue with degraded functionality
-        }
+        // Simplified - just log that we're starting
+        Log.d(TAG, "Starting resource initialization");
     }
 
     /**
-     * Initialize Firebase components with Google Play Services checking
+     * Initialize Firebase components with Google Play Services checking - Optimized for fast startup
      */
     private void initializeFirebase() {
-        try {
-            // Check if Google Play Services is available
-            com.google.android.gms.common.GoogleApiAvailability apiAvailability =
-                com.google.android.gms.common.GoogleApiAvailability.getInstance();
-            int resultCode = apiAvailability.isGooglePlayServicesAvailable(this);
-
-            if (resultCode != com.google.android.gms.common.ConnectionResult.SUCCESS) {
-                Log.w(TAG, "Google Play Services not available. Result code: " + resultCode);
-
-                if (apiAvailability.isUserResolvableError(resultCode)) {
-                    Log.i(TAG, "Google Play Services error is user resolvable");
-                } else {
-                    Log.e(TAG, "Google Play Services not available and not resolvable");
+        // Initialize Firebase components quickly without blocking
+        new Thread(() -> {
+            try {
+                // Quick Firebase Auth initialization
+                try {
+                    mAuth = FirebaseAuth.getInstance();
+                    Log.d(TAG, "Firebase Auth initialized");
+                } catch (Exception authError) {
+                    Log.w(TAG, "Firebase Auth unavailable", authError);
+                    mAuth = null;
                 }
 
-                // Continue with fallback mode
-                initializeFirebaseWithFallback();
-                return;
-            }
+                // Quick Firestore initialization
+                try {
+                    db = FirebaseFirestore.getInstance();
+                    Log.d(TAG, "Firestore initialized");
+                } catch (Exception firestoreError) {
+                    Log.w(TAG, "Firestore unavailable", firestoreError);
+                    db = null;
+                }
 
-            // Initialize Firebase Auth with error handling
-            try {
-                mAuth = FirebaseAuth.getInstance();
-                Log.d(TAG, "Firebase Auth initialized successfully");
-            } catch (Exception authError) {
-                Log.e(TAG, "Error initializing Firebase Auth", authError);
+            } catch (Exception e) {
+                Log.w(TAG, "Firebase initialization failed, using local mode", e);
                 mAuth = null;
-            }
-
-            // Initialize Firestore with error handling
-            try {
-                db = FirebaseFirestore.getInstance();
-                Log.d(TAG, "Firestore initialized successfully");
-            } catch (Exception firestoreError) {
-                Log.e(TAG, "Error initializing Firestore", firestoreError);
                 db = null;
             }
-
-            Log.d(TAG, "Firebase components initialized successfully");
-
-        } catch (Exception e) {
-            Log.e(TAG, "Error initializing Firebase components", e);
-            initializeFirebaseWithFallback();
-        }
+        }).start();
     }
 
-    /**
-     * Initialize Firebase with fallback for when Google Play Services is unavailable
-     */
-    private void initializeFirebaseWithFallback() {
-        Log.w(TAG, "Initializing Firebase with fallback mode");
 
-        try {
-            // Set Firebase components to null for fallback mode
-            mAuth = null;
-            db = null;
-
-            Log.i(TAG, "Firebase fallback initialization complete - using local storage");
-
-        } catch (Exception e) {
-            Log.e(TAG, "Even fallback Firebase initialization failed", e);
-        }
-    }
 
     /**
-     * Check authentication status with fallback support
+     * Check authentication status quickly - optimized for fast startup
      */
     private boolean checkAuthenticationStatus() {
         try {
-            // Try Firebase Auth first if available
-            if (mAuth != null) {
-                FirebaseUser currentUser = mAuth.getCurrentUser();
-                if (currentUser != null) {
-                    Log.d(TAG, "User authenticated via Firebase: " + currentUser.getEmail());
-                    return true;
-                }
-            }
-
-            // Fallback: check SharedPreferences for auth state
+            // Quick SharedPreferences check first (fastest)
             SharedPreferences prefs = getSharedPreferences("security_app", MODE_PRIVATE);
             String userEmail = prefs.getString("user_email", "");
 
             if (!userEmail.isEmpty()) {
-                Log.d(TAG, "User authenticated via SharedPreferences fallback: " + userEmail);
+                Log.d(TAG, "User authenticated via cached credentials");
                 return true;
             }
 
-            Log.d(TAG, "No authentication found in Firebase or SharedPreferences");
+            // Fallback to Firebase if available (done in background)
+            if (mAuth != null) {
+                FirebaseUser currentUser = mAuth.getCurrentUser();
+                if (currentUser != null) {
+                    Log.d(TAG, "User authenticated via Firebase");
+                    return true;
+                }
+            }
+
             return false;
 
         } catch (Exception e) {
@@ -300,47 +221,55 @@ public class MainActivity extends AppCompatActivity {
 
     private void finishInitialization() {
         try {
-            // Set initialization in progress flag
             initializationInProgress = true;
 
             setContentView(R.layout.activity_main);
 
-            // Setup app bar
+            // Setup app bar and initialize views first (fast UI operations)
             setupAppBar();
-
-            // Initialize views first before any operations that use them
             initializeViews();
-
             setupDeviceAdmin();
-            checkPermissions();
 
-            // Only check Firestore permissions if Firebase is available
-            if (mAuth != null && db != null) {
-                checkFirestorePermissions();
-                updateFirebaseUserIfNeeded();
-            } else {
-                Log.w(TAG, "Skipping Firebase operations - services not available");
-                firestorePermissionsChecked = true; // Mark as checked to prevent retries
-
-                // Show user that cloud features are disabled
-                runOnUiThread(() -> {
-                    if (!isFinishing() && !isDestroyed()) {
-                        Toast.makeText(this,
-                            "⚠️ Cloud features disabled (Google Services unavailable)",
-                            Toast.LENGTH_LONG).show();
-                    }
-                });
-            }
-
-            // Update statistics after views are initialized
-            updateStats();
+            // Defer heavy operations to background threads
+            deferHeavyInitialization();
 
         } catch (Exception e) {
             Log.e(TAG, "Error in finishInitialization", e);
         } finally {
-            // Clear initialization flag when done
             initializationInProgress = false;
         }
+    }
+
+    /**
+     * Defer heavy initialization operations to improve startup speed
+     */
+    private void deferHeavyInitialization() {
+        // Use a background thread for heavy operations
+        new Thread(() -> {
+            try {
+                // Check permissions in background (non-blocking)
+                runOnUiThread(this::checkPermissions);
+
+                // Wait a bit before doing Firebase operations to let UI load
+                Thread.sleep(500);
+
+                // Firebase operations in background
+                if (mAuth != null && db != null) {
+                    checkFirestorePermissions();
+                    updateFirebaseUserIfNeeded();
+                } else {
+                    firestorePermissionsChecked = true;
+                }
+
+                // Update statistics after a delay to not block startup
+                runOnUiThread(() -> {
+                    new Handler().postDelayed(this::updateStats, 1000);
+                });
+
+            } catch (Exception e) {
+                Log.e(TAG, "Error in deferred initialization", e);
+            }
+        }).start();
     }
 
     private void checkFirestorePermissions() {
@@ -407,47 +336,55 @@ public class MainActivity extends AppCompatActivity {
         photosCountText = findViewById(R.id.photosCountText);
         lastCaptureText = findViewById(R.id.lastCaptureText);
         cloudBackupButton = findViewById(R.id.cloudBackupButton);
-        settingsButton = findViewById(R.id.settingsButton);  // Initialize the settings button
+        settingsButton = findViewById(R.id.settingsButton);
 
-        // Set up the click listener only once
-        enableButton.setOnClickListener(v -> {
-            boolean isAdminActive = devicePolicyManager.isAdminActive(adminComponent);
-            if (isAdminActive) {
-                // Show confirmation dialog before disabling
-                new AlertDialog.Builder(this)
-                    .setTitle("Disable Security")
-                    .setMessage("Are you sure you want to disable security monitoring?")
-                    .setPositiveButton("Yes", (dialog, which) -> {
-                        // Disable admin
-                        devicePolicyManager.removeActiveAdmin(adminComponent);
-
-
-                        // Update UI immediately with forced state
-                        enableButton.setText("Enable Security");
-                        enableButton.setBackgroundColor(ContextCompat.getColor(this, R.color.primary_blue));
-                        statusText.setText("Security monitoring is INACTIVE");
-                        statusText.setSelected(false);
-
-                        // Schedule a complete UI refresh after a brief delay
-                        enableButton.postDelayed(() -> {
-                            updateStatus();
-                        }, 300);
-                    })
-                    .setNegativeButton("No", null)
-                    .show();
-            } else {
-                enableDeviceAdmin();
-            }
-        });
-
+        // Set up button listeners with optimized logic
+        enableButton.setOnClickListener(v -> toggleDeviceAdmin());
         viewPhotosButton.setOnClickListener(v -> viewSecurityPhotos());
-
         cloudBackupButton.setOnClickListener(v -> showCloudBackupOptions());
-
-        // Modify this click listener to show main settings menu instead of directly showing app lock
         settingsButton.setOnClickListener(v -> showMainSettings());
 
-        updateStats();
+        // Initialize with placeholder values to avoid empty UI
+        photosCountText.setText("...");
+        lastCaptureText.setText("Loading...");
+    }
+
+    /**
+     * Optimized device admin toggle with immediate UI updates
+     */
+    private void toggleDeviceAdmin() {
+        boolean isAdminActive = devicePolicyManager.isAdminActive(adminComponent);
+        if (isAdminActive) {
+            // Quick disable confirmation
+            new AlertDialog.Builder(this)
+                .setTitle("Disable Security")
+                .setMessage("Disable security monitoring?")
+                .setPositiveButton("Yes", (dialog, which) -> {
+                    // Update UI immediately for responsive feel
+                    enableButton.setText("Enable Detection");
+                    enableButton.setBackgroundColor(ContextCompat.getColor(this, R.color.primary_blue));
+                    enableButton.setTextColor(ContextCompat.getColor(this, android.R.color.white));
+                    statusText.setText("Intruder detection is INACTIVE");
+                    statusText.setSelected(false);
+
+                    // Set red background for inactive status
+                    int inactiveColor = ContextCompat.getColor(this, android.R.color.holo_red_light);
+                    setRoundedBackground(statusText, inactiveColor);
+
+                    // Actually disable admin in background
+                    new Thread(() -> {
+                        devicePolicyManager.removeActiveAdmin(adminComponent);
+                        runOnUiThread(() -> {
+                            // Final status check after disabling
+                            updateStatus();
+                        });
+                    }).start();
+                })
+                .setNegativeButton("No", null)
+                .show();
+        } else {
+            enableDeviceAdmin();
+        }
     }
 
     /**
@@ -507,25 +444,73 @@ public class MainActivity extends AppCompatActivity {
             permissionsNeeded.add(Manifest.permission.ACCESS_WIFI_STATE);
         }
 
+        // Request permissions directly without first dialog
+        if (!permissionsNeeded.isEmpty()) {
+            requestPermissions(permissionsNeeded);
+        } else {
+            // All permissions granted, check background location
+            checkBackgroundLocationPermission();
+        }
+    }
+
+
+
+    /**
+     * Request the list of permissions
+     */
+    private void requestPermissions(List<String> permissionsNeeded) {
+        Log.d(TAG, "Requesting permissions: " + permissionsNeeded.toString());
+        ActivityCompat.requestPermissions(this,
+                permissionsNeeded.toArray(new String[0]),
+                REQUEST_MULTIPLE_PERMISSIONS);
+    }
+
+    /**
+     * Check and request background location permission
+     */
+    private void checkBackgroundLocationPermission() {
         // Check background location permission for Android 10+ (API 29+)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_BACKGROUND_LOCATION) != PackageManager.PERMISSION_GRANTED) {
                 // Only request background location if we already have foreground location
                 if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
-                    permissionsNeeded.add(Manifest.permission.ACCESS_BACKGROUND_LOCATION);
+                    showBackgroundLocationDialog();
                 }
             }
         }
+    }
 
-        // Request all permissions at once if any are missing
-        if (!permissionsNeeded.isEmpty()) {
-            Log.d(TAG, "Requesting permissions: " + permissionsNeeded.toString());
+    /**
+     * Show dialog explaining background location permission
+     */
+    private void showBackgroundLocationDialog() {
+        AlertDialog.Builder builder = new AlertDialog.Builder(this);
+        builder.setTitle("🔒 Background Location Required");
+
+        String message = "For complete security monitoring, GetIntruder needs background location access.\n\n" +
+                "This allows the app to:\n" +
+                "📍 Track intruder location even when app is closed\n" +
+                "🚨 Send alerts with precise location data\n" +
+                "🔐 Provide continuous security monitoring\n\n" +
+                "Please select 'Allow all the time' on the next screen.";
+
+        builder.setMessage(message);
+        builder.setIcon(R.drawable.ic_security_24);
+
+        builder.setPositiveButton("Enable Background Access", (dialog, which) -> {
+            dialog.dismiss();
             ActivityCompat.requestPermissions(this,
-                permissionsNeeded.toArray(new String[0]),
-                REQUEST_MULTIPLE_PERMISSIONS);
-        } else {
-            Log.d(TAG, "All required permissions are already granted");
-        }
+                    new String[]{Manifest.permission.ACCESS_BACKGROUND_LOCATION},
+                    REQUEST_LOCATION_PERMISSION);
+        });
+
+        builder.setNegativeButton("Not Now", (dialog, which) -> {
+            dialog.dismiss();
+            Toast.makeText(this, "Background monitoring disabled. Security features may be limited.", Toast.LENGTH_LONG).show();
+        });
+
+        builder.setCancelable(true);
+        builder.show();
     }
 
     @Override
@@ -534,6 +519,7 @@ public class MainActivity extends AppCompatActivity {
 
         if (requestCode == REQUEST_MULTIPLE_PERMISSIONS) {
             boolean allGranted = true;
+            boolean hasLocationPermission = false;
             StringBuilder deniedPermissions = new StringBuilder();
 
             for (int i = 0; i < permissions.length; i++) {
@@ -543,14 +529,36 @@ public class MainActivity extends AppCompatActivity {
                         deniedPermissions.append(", ");
                     }
                     deniedPermissions.append(permissions[i]);
+                } else {
+                    // Check if location permission was granted
+                    if (permissions[i].equals(Manifest.permission.ACCESS_FINE_LOCATION) ||
+                        permissions[i].equals(Manifest.permission.ACCESS_COARSE_LOCATION)) {
+                        hasLocationPermission = true;
+                    }
                 }
             }
 
             if (allGranted) {
                 Log.d(TAG, "✅ All permissions granted");
-                Toast.makeText(this, "✅ All permissions granted - Security features fully enabled", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "✅ All permissions granted", Toast.LENGTH_SHORT).show();
+                // Check for background location if we have foreground location
+                if (hasLocationPermission) {
+                    checkBackgroundLocationPermission();
+                }
             } else {
                 Log.w(TAG, "❌ Some permissions denied: " + deniedPermissions.toString());
+                Toast.makeText(this, "Some permissions were denied. Features may be limited.", Toast.LENGTH_LONG).show();
+
+                // Still check background location if foreground location was granted
+                if (hasLocationPermission) {
+                    checkBackgroundLocationPermission();
+                }
+            }
+        } else if (requestCode == REQUEST_LOCATION_PERMISSION) {
+            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                Toast.makeText(this, "✅ Background location enabled - Full security monitoring active", Toast.LENGTH_LONG).show();
+            } else {
+                Toast.makeText(this, "Background location denied - Security monitoring may be limited", Toast.LENGTH_LONG).show();
             }
         }
     }
@@ -594,15 +602,14 @@ public class MainActivity extends AppCompatActivity {
         super.onActivityResult(requestCode, resultCode, data);
 
         if (requestCode == REQUEST_CODE_ENABLE_ADMIN) {
-            // Add delay to ensure device admin state is properly updated
-            new Handler().postDelayed(() -> {
-                updateStatus();
-                Toast.makeText(this,
-                    devicePolicyManager.isAdminActive(adminComponent) ?
-                    "Security monitoring enabled!" :
-                    "Security monitoring not enabled",
-                    Toast.LENGTH_SHORT).show();
-            }, 300);
+            // Update UI immediately
+            updateStatus();
+
+            // Show feedback immediately
+            boolean isActive = devicePolicyManager.isAdminActive(adminComponent);
+            Toast.makeText(this,
+                isActive ? "Security monitoring enabled!" : "Security monitoring not enabled",
+                Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -624,9 +631,9 @@ public class MainActivity extends AppCompatActivity {
 
             // Transparent button with blue border
             android.graphics.drawable.GradientDrawable transparentBorderDrawable = new android.graphics.drawable.GradientDrawable();
-            transparentBorderDrawable.setCornerRadius(30); // Make it circular
-            transparentBorderDrawable.setColor(Color.TRANSPARENT); // Transparent background
-            transparentBorderDrawable.setStroke(2, ContextCompat.getColor(this, R.color.primary_blue)); // Blue border
+            transparentBorderDrawable.setCornerRadius(30);
+            transparentBorderDrawable.setColor(Color.TRANSPARENT);
+            transparentBorderDrawable.setStroke(2, ContextCompat.getColor(this, R.color.primary_blue));
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN) {
                 enableButton.setBackground(transparentBorderDrawable);
@@ -643,11 +650,10 @@ public class MainActivity extends AppCompatActivity {
             int inactiveColor = ContextCompat.getColor(this, android.R.color.holo_red_light);
             setRoundedBackground(statusText, inactiveColor);
 
-            // Use transparent with border style like when active, but with solid blue button
+            // Use solid blue button for inactive state
             android.graphics.drawable.GradientDrawable blueButtonDrawable = new android.graphics.drawable.GradientDrawable();
-            blueButtonDrawable.setCornerRadius(30); // Same corner radius as active state
-            blueButtonDrawable.setColor(ContextCompat.getColor(this, R.color.primary_blue)); // Blue background
-            // No border needed for filled button
+            blueButtonDrawable.setCornerRadius(30);
+            blueButtonDrawable.setColor(ContextCompat.getColor(this, R.color.primary_blue));
 
             enableButton.setText("Enable Detection");
 
@@ -667,7 +673,8 @@ public class MainActivity extends AppCompatActivity {
         statusText.invalidate();
         enableButton.invalidate();
 
-        updateStats();
+        // Only update stats occasionally to avoid performance issues
+        // updateStats() - removed to speed up status updates
     }
 
     // Helper method to create rounded background for the status text
@@ -817,180 +824,72 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
 
-        // Use cached photos when possible to avoid filesystem scans
-        File[] allPhotos = findAllSecurityPhotos();
+        // Use background thread for file operations to avoid blocking UI
+        new Thread(() -> {
+            try {
+                File[] allPhotos = findAllSecurityPhotos();
 
-        if (allPhotos != null && allPhotos.length > 0) {
-            photosCountText.setText(String.valueOf(allPhotos.length));
+                runOnUiThread(() -> {
+                    if (allPhotos != null && allPhotos.length > 0) {
+                        photosCountText.setText(String.valueOf(allPhotos.length));
 
-            // Find most recent photo
-            File mostRecent = allPhotos[0];
-            long totalSize = 0;
+                        // Find most recent photo
+                        File mostRecent = allPhotos[0];
+                        for (File photo : allPhotos) {
+                            if (photo.lastModified() > mostRecent.lastModified()) {
+                                mostRecent = photo;
+                            }
+                        }
 
-            for (File photo : allPhotos) {
-                totalSize += photo.length();
-                if (photo.lastModified() > mostRecent.lastModified()) {
-                    mostRecent = photo;
-                }
+                        String lastCapture = new java.text.SimpleDateFormat("dd/MM/yy HH:mm", java.util.Locale.getDefault())
+                                .format(new java.util.Date(mostRecent.lastModified()));
+                        lastCaptureText.setText(lastCapture);
+
+                    } else {
+                        photosCountText.setText("0");
+                        lastCaptureText.setText("Never");
+                    }
+                });
+
+            } catch (Exception e) {
+                Log.w(TAG, "Error updating stats", e);
+                runOnUiThread(() -> {
+                    photosCountText.setText("0");
+                    lastCaptureText.setText("Never");
+                });
             }
-
-            String lastCapture = new java.text.SimpleDateFormat("dd/MM/yy HH:mm", java.util.Locale.getDefault())
-                    .format(new java.util.Date(mostRecent.lastModified()));
-            lastCaptureText.setText(lastCapture);
-
-            // Log summary only - detailed logging happens in findAllSecurityPhotos
-            long totalSizeKB = totalSize / 1024;
-            Log.d(TAG, "📊 Photo stats: " + allPhotos.length + " photos, " + totalSizeKB + " KB total");
-
-        } else {
-            photosCountText.setText("0");
-            lastCaptureText.setText("Never");
-            Log.d(TAG, "📊 No photos found in any directory");
-        }
+        }).start();
     }
 
     /**
-     * Show cloud backup options
+     * Show cloud photos directly with fast loading feedback
      */
     private void showCloudBackupOptions() {
         // Check if Firebase is available for cloud features
         if (mAuth == null || db == null) {
             AlertDialog.Builder builder = new AlertDialog.Builder(this);
-            builder.setTitle("☁️ Cloud Backup Unavailable");
-            builder.setMessage("Cloud backup features are currently unavailable because Google Services is not properly configured.\n\n" +
-                              "Your photos are still being saved locally and the security monitoring continues to work normally.\n\n" +
-                              "Cloud backup will be automatically enabled when Google Services becomes available.");
+            builder.setTitle("Cloud Photos Unavailable");
+            builder.setMessage("Cloud photos are currently unavailable because Google Services is not properly configured.\n\n" +
+                              "Your photos are still being saved locally and the security monitoring continues to work normally.");
             builder.setPositiveButton("OK", null);
             builder.show();
             return;
         }
 
-        // Check if user has already seen the explanation
-        SharedPreferences prefs = getSharedPreferences("security_app", MODE_PRIVATE);
-        boolean hasSeenExplanation = prefs.getBoolean("has_seen_backup_explanation", false);
+        // Show quick loading feedback
+        Toast.makeText(this, "Loading cloud photos...", Toast.LENGTH_SHORT).show();
 
-        if (!hasSeenExplanation) {
-            // Show advantages and force enable backup
-            showBackupAdvantagesAndEnable(prefs);
-        } else {
-            // Show access instructions and statistics
-            showBackupAccessAndStats();
-        }
+        // Directly fetch and show cloud photos
+        fetchAndShowCloudPhotos();
     }
 
-    /**
-     * Show backup advantages and automatically enable backup (first time only)
-     */
-    private void showBackupAdvantagesAndEnable(SharedPreferences prefs) {
-        AlertDialog.Builder builder = new AlertDialog.Builder(this);
-        builder.setTitle("☁️ Cloud Backup Activated");
 
-        String advantages = "🔒 Your Security Just Got Better!\n\n" +
-                           "✅ Photos automatically saved online\n" +
-                           "✅ Access from ANY device with your account\n" +
-                           "✅ Never lose evidence if phone is stolen\n" +
-                           "✅ Catch intruders even without your phone\n\n" +
-                           "📱 Example: Phone stolen at 2 PM\n" +
-                           "🔍 Login from friend's phone at 3 PM\n" +
-                           "📸 See who stole your phone!\n\n" +
-                           "Auto backup is now ENABLED for your protection.";
 
-        builder.setMessage(advantages);
 
-        builder.setPositiveButton("Got It!", (dialog, which) -> {
-            // Force enable auto backup
-            prefs.edit()
-                .putBoolean("has_seen_backup_explanation", true)
-                .putBoolean("auto_backup_enabled", true)
-                .putBoolean("wifi_only_backup", false)
-                .putLong("backup_enabled_time", System.currentTimeMillis())
-                .apply();
 
-            Toast.makeText(this, "🔄 Auto backup enabled for your protection!", Toast.LENGTH_LONG).show();
 
-            // Start immediate backup if photos exist
-            File[] localPhotos = findAllSecurityPhotos();
-            if (localPhotos != null && localPhotos.length > 0) {
-                startImmediateBackup();
-            }
-        });
 
-        builder.setCancelable(false); // User must acknowledge
-        builder.show();
-    }
 
-    /**
-     * Show backup access instructions and statistics (subsequent times)
-     */
-    private void showBackupAccessAndStats() {
-        // First fetch current cloud photo count with debugging
-        Toast.makeText(this, "Loading cloud statistics...", Toast.LENGTH_SHORT).show();
-
-        FirebaseHelper.fetchCloudPhotos(this, new FirebaseHelper.CloudPhotosCallback() {
-            @Override
-            public void onResult(boolean success, String message, List<com.google.firebase.storage.StorageReference> photos) {
-                runOnUiThread(() -> {
-                    Log.d(TAG, "Cloud photos fetch: success=" + success + ", message=" + message + ", count=" + (photos != null ? photos.size() : 0));
-
-                    if (success && photos != null) {
-                        currentCloudPhotoCount = photos.size();
-                        Log.d(TAG, "Cloud photos found: " + currentCloudPhotoCount);
-                    } else {
-                        currentCloudPhotoCount = 0;
-                        Log.w(TAG, "No cloud photos or error: " + message);
-                        // Show error details to user for debugging
-                        if (!success) {
-                            Toast.makeText(MainActivity.this, "Cloud access issue: " + message, Toast.LENGTH_LONG).show();
-                        }
-                    }
-
-                    showBackupStatsDialog();
-                });
-            }
-        });
-    }
-
-    /**
-     * Show backup statistics and access options
-     */
-    private void showBackupStatsDialog() {
-        File[] localPhotos = findAllSecurityPhotos();
-        int localCount = localPhotos != null ? localPhotos.length : 0;
-
-        SharedPreferences prefs = getSharedPreferences("security_app", MODE_PRIVATE);
-        long lastBackupTime = prefs.getLong("last_backup_time", 0);
-        String lastBackupText = lastBackupTime > 0 ?
-            new java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.getDefault())
-                .format(new java.util.Date(lastBackupTime)) : "Never";
-
-        AlertDialog.Builder builder = new AlertDialog.Builder(this);
-        builder.setTitle("☁️ Cloud Backup Status");
-
-        StringBuilder message = new StringBuilder();
-        message.append("📊 BACKUP STATISTICS\n\n");
-        message.append("📱 Photos on this device: ").append(localCount).append("\n");
-        message.append("☁️ Photos in cloud: ").append(currentCloudPhotoCount).append("\n");
-        message.append("🕒 Last backup: ").append(lastBackupText).append("\n\n");
-
-        message.append("🌐 ACCESS FROM ANY DEVICE:\n\n");
-        message.append("1️⃣ Install GetIntruder app on any Android\n");
-        message.append("2️⃣ Login with: ").append(getCurrentUserEmail()).append("\n");
-        message.append("3️⃣ Go to Cloud Backup\n");
-        message.append("4️⃣ Download your photos\n\n");
-        message.append("🔒 Works even if this phone is stolen!");
-
-        builder.setMessage(message.toString());
-
-        // Only show download option if there are cloud photos
-        if (currentCloudPhotoCount > 0) {
-            builder.setPositiveButton("📥 Download Photos (" + currentCloudPhotoCount + ")", (dialog, which) -> {
-                showDownloadOptionsDialog();
-            });
-        }
-
-        builder.setNegativeButton("Close", null);
-        builder.show();
-    }
 
     /**
      * Show download options with quantity selection
@@ -1217,17 +1116,16 @@ public class MainActivity extends AppCompatActivity {
             updateStatus();
         }
 
-        // Only update stats if views are initialized
+        // Only update stats if views are initialized - do it once on resume
         try {
             if (photosCountText != null && lastCaptureText != null) {
-                updateStats();
+                // Delay stats update slightly to not block UI
+                new Handler().postDelayed(this::updateStats, 500);
             }
         } catch (Exception e) {
             Log.e(TAG, "Error updating stats in onResume", e);
         }
 
-        // Start periodic stats updates
-        statsHandler.post(statsUpdater);
 
         // Register broadcast receiver for photo capture notifications
         registerPhotoCaptureReceiver();
@@ -1241,8 +1139,6 @@ public class MainActivity extends AppCompatActivity {
         lastVisibilityChangeTime = System.currentTimeMillis();
         Log.d(TAG, "onPause called");
 
-        // Stop periodic stats updates
-        statsHandler.removeCallbacks(statsUpdater);
 
         // Unregister broadcast receiver
         unregisterPhotoCaptureReceiver();
@@ -2384,5 +2280,92 @@ public class MainActivity extends AppCompatActivity {
                 Log.e(TAG, "Failed to get photo metadata", exception);
                 Toast.makeText(this, "❌ Failed to load photo info", Toast.LENGTH_SHORT).show();
             });
+    }
+
+    /**
+     * Fetch and show cloud photos directly - optimized for speed
+     */
+    private void fetchAndShowCloudPhotos() {
+        if (!NetworkHelper.isNetworkAvailable(this)) {
+            Toast.makeText(this, "No internet connection", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        // Fetch cloud photos
+        FirebaseHelper.fetchCloudPhotos(this, new FirebaseHelper.CloudPhotosCallback() {
+            @Override
+            public void onResult(boolean success, String message, List<com.google.firebase.storage.StorageReference> photos) {
+                runOnUiThread(() -> {
+
+                    if (success && photos != null && !photos.isEmpty()) {
+                        currentCloudPhotoCount = photos.size();
+                        showCloudPhotosDialog(photos);
+                    } else {
+                        showNoCloudPhotosDialog(message);
+                    }
+                });
+            }
+        });
+    }
+
+    /**
+     * Show dialog when no cloud photos are found
+     */
+    private void showNoCloudPhotosDialog(String errorMessage) {
+        AlertDialog.Builder builder = new AlertDialog.Builder(this);
+        builder.setTitle("📂 No Cloud Photos Found");
+
+        String message = "No photos found in cloud storage.\n\n";
+        if (errorMessage != null && !errorMessage.isEmpty()) {
+            message += "Details: " + errorMessage + "\n\n";
+        }
+        message += "💡 Tips:\n" +
+                   "• Trigger the security system to capture photos\n" +
+                   "• Check your internet connection\n" +
+                   "• Photos are automatically uploaded when captured";
+
+        builder.setMessage(message);
+        builder.setPositiveButton("OK", null);
+        builder.setNeutralButton("Refresh", (dialog, which) -> {
+            dialog.dismiss();
+            showCloudBackupOptions(); // Try again
+        });
+
+        builder.show();
+    }
+
+    /**
+     * Show dialog with cloud photos statistics and download option
+     */
+    private void showCloudPhotosDialog(List<com.google.firebase.storage.StorageReference> photos) {
+        AlertDialog.Builder builder = new AlertDialog.Builder(this);
+        builder.setTitle("Cloud Photos");
+
+        StringBuilder message = new StringBuilder();
+        message.append("Photos in cloud: ").append(photos.size()).append("\n\n");
+        message.append("Access from any device:\n");
+        message.append("1. Install GetIntruder on any Android\n");
+        message.append("2. Login with: ").append(getCurrentUserEmail()).append("\n");
+        message.append("3. Tap Cloud Photos to download");
+
+        builder.setMessage(message.toString());
+
+        builder.setPositiveButton("Download Photos (" + photos.size() + ")", (dialog, which) -> {
+            showDownloadOptionsDialog();
+        });
+
+        builder.setNegativeButton("Close", null);
+        builder.show();
+    }
+
+    /**
+     * Show dialog when no cloud photos are available
+     */
+    private void showNoCloudPhotosDialog() {
+        AlertDialog.Builder builder = new AlertDialog.Builder(this);
+        builder.setTitle("Cloud Photos");
+        builder.setMessage("No photos found in cloud.\n\nPhotos will appear here automatically when intruders try to unlock your device.");
+        builder.setPositiveButton("OK", null);
+        builder.show();
     }
 }

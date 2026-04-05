@@ -14,10 +14,12 @@ functions-debug.log
 
 # Environment Variables (if any)
 .env
+.env.*
 .env.local
 .env.development.local
 .env.test.local
 .env.production.local
+!.env.example
 
 # Firebase Functions Secrets
 .secret.local

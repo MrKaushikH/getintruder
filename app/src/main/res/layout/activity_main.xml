@@ -256,7 +256,7 @@
                             <TextView
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Photos are securely stored on your device and optionally backed up to cloud"
+                                android:text="Photos are securely stored locally and automatically backed up to cloud"
                                 android:textSize="14sp"
                                 android:textColor="@color/bw_secondary_text"
                                 android:lineSpacingExtra="2dp"/>
@@ -284,7 +284,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="100% Private - Photos stay on your device unless you choose cloud backup"
+                            android:text="Secure &amp; Private - Photos stored locally and automatically backed up to cloud"
                             android:textSize="12sp"
                             android:textColor="#059669"
                             android:textStyle="bold"/>
@@ -564,7 +564,7 @@
                         android:id="@+id/cloudBackupButton"
                         android:layout_width="match_parent"
                         android:layout_height="52dp"
-                        android:text="☁️ Cloud Backup &amp; Sync"
+                        android:text="☁️ Cloud Photos"
                         android:textSize="16sp"
                         android:textStyle="bold"
                         android:textColor="#10B981"

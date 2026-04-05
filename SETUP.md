@@ -39,6 +39,11 @@ keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -sto
 # Copy the SHA1 fingerprint to Firebase Console → Project Settings → Your apps
 ```
 
+### 5. Configure Local Environment Variables
+1. Copy `.env.example` to `.env` in the project root.
+2. Fill in local values for `EMAIL_USER`, `EMAIL_PASS`, and `EMAIL_SERVICE`.
+3. For production Functions, set the same values using Firebase Secret Manager (`firebase functions:secrets:set ...`).
+
 ## 🛠️ Build Instructions
 
 ### Debug Build

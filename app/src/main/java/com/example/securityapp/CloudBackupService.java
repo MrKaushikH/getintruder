@@ -453,8 +453,17 @@ public class CloudBackupService extends Service {
 
             uploadTask.addOnSuccessListener(taskSnapshot -> {
                 Log.d(TAG, "✅ Upload successful: " + photoFile.getName());
-                handleUploadSuccess(photoFile);
-                updateBackupProgress();
+
+                taskSnapshot.getStorage().getDownloadUrl()
+                    .addOnSuccessListener(uri -> {
+                        handleUploadSuccess(photoFile, uri.toString());
+                        updateBackupProgress();
+                    })
+                    .addOnFailureListener(urlError -> {
+                        Log.w(TAG, "Upload succeeded but download URL is not ready yet for: " + photoFile.getName(), urlError);
+                        handleUploadSuccess(photoFile, null);
+                        updateBackupProgress();
+                    });
             });
 
             uploadTask.addOnFailureListener(exception -> {
@@ -563,6 +572,10 @@ public class CloudBackupService extends Service {
      * Handle a successful upload with improved tracking
      */
     private void handleUploadSuccess(File photoFile) {
+        handleUploadSuccess(photoFile, null);
+    }
+
+    private void handleUploadSuccess(File photoFile, @Nullable String downloadUrl) {
         try {
             Log.d(TAG, "Upload successful: " + photoFile.getName());
 
@@ -591,15 +604,12 @@ public class CloudBackupService extends Service {
 
                 Log.d(TAG, "📧 Sending email notification after successful upload: " + fileName);
 
-                // Wait a bit for Firebase to process the upload and generate download URL
-                new Handler(Looper.getMainLooper()).postDelayed(() -> {
-                    OTPService.sendIntruderNotification(this, fileName, new OTPService.NotificationCallback() {
-                        @Override
-                        public void onResult(boolean success, String message) {
-                            Log.d(TAG, "Email notification result: " + success + " - " + message);
-                        }
-                    });
-                }, 2000); // 2 second delay to ensure upload is fully processed
+                OTPService.sendIntruderNotification(this, fileName, downloadUrl, new OTPService.NotificationCallback() {
+                    @Override
+                    public void onResult(boolean success, String message) {
+                        Log.d(TAG, "Email notification result: " + success + " - " + message);
+                    }
+                });
             }
 
             checkAllUploadsComplete();
